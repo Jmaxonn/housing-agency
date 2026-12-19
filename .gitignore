@@ -1,9 +1,17 @@
 *.sqlite3
 *.sqlite3-*
 *.sqlite
+*.sqlite-*
 *.db
+*.db-*
 data/
 exports/
 node_modules/
+coverage/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
 *.log
 *.tmp

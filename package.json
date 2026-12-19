@@ -1,0 +1,21 @@
+{
+  "name": "housing-agency",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Жилищное агентство — локальный учёт недвижимости, клиентов и операций",
+  "type": "module",
+  "exports": "./src/index.mjs",
+  "engines": {
+    "node": "^24.12.0"
+  },
+  "scripts": {
+    "db:init": "node scripts/init.mjs",
+    "db:demo": "node scripts/init.mjs data/prototype.sqlite3 examples/prototype.json",
+    "db:practice": "node scripts/init.mjs data/practice.sqlite3 examples/practice.json",
+    "db:export": "node scripts/export-daily.mjs",
+    "db:bench": "node scripts/measure.mjs",
+    "test": "node --test",
+    "test:unit": "node --test \"tests/unit/*.test.mjs\"",
+    "test:integration": "node --test \"tests/integration/*.test.mjs\""
+  }
+}
