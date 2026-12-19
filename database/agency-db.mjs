@@ -79,6 +79,7 @@ export function openAgency(filename, options) {
   function update(index, id, fields) {
     const table = tableFor(index);
     const key = identifier(id);
+    if (index === 2 && fields?.status === undefined) invalid('status', 'Укажите статус операции.');
     const data = record(index, fields, codes);
     if (fields.id !== undefined && identifier(fields.id) !== key) invalid('id', 'Номер записи изменить нельзя.');
     const assignments = Object.keys(data).map(name => name + ' = ?').join(', ');
@@ -132,6 +133,7 @@ export function openAgency(filename, options) {
         for (const row of rows) {
           const id = identifier(row?.id);
           if (id >= next) invalid('next', 'Следующий номер должен превышать все сохранённые номера.');
+          if (index === 2 && row.status === undefined) invalid('status', 'В копии отсутствует статус операции.');
           insert(db, table, { id, ...record(index, row, codes) });
         }
         const updated = db.prepare('UPDATE sqlite_sequence SET seq=? WHERE name=?').run(next - 1, table);

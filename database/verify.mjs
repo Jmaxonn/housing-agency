@@ -80,7 +80,7 @@ test('T03. Внешние ключи и недействительные ссы�
   const { db, sql } = setup(t, prototype);
   for (const key of ['home', 'client']) {
     assert.throws(() => db.create(2, null, { ...sale, [key]: 999 }), { code: 'INVALID_REFERENCE' });
-    assert.throws(() => db.update(2, 1, { ...sale, [key]: 999 }), { code: 'INVALID_REFERENCE' });
+    assert.throws(() => db.update(2, 1, { ...db.get(2, 1), [key]: 999 }), { code: 'INVALID_REFERENCE' });
   }
   assert.throws(() => sql.exec("UPDATE operations SET status_code='unknown'"), { errcode: 787 });
   assert.deepEqual(db.snapshot(), prototype);
@@ -191,7 +191,7 @@ test('Защита чужого файла и неизвестной верси�
   const { file, dir, sql } = setup(t);
   const other = join(dir, 'other.sqlite3');
   const db = new DatabaseSync(other);
-  db.exec('CREATE TABLE unrelated (id INTEGER PRIMARY KEY)');
+  db.exec('CREATE TABLE sqliteData (id INTEGER PRIMARY KEY)');
   db.close();
   assert.throws(() => openAgency(other), { code: 'INCOMPATIBLE_DB' });
   const inspect = new DatabaseSync(other, { readOnly: true });
@@ -229,4 +229,15 @@ test('Декабрь при смене года, первые пять, равн
   const top = monthlyRanking(file, '2027-01-31');
   assert.deepEqual(top.map(x => x.property_id), [7n, 1n, 2n, 3n, 4n]);
   assert.equal(top[0].total_kopecks, 24690n);
+});
+
+test('Пропущенный статус при импорте и правке не заменяет завершённую операцию плановой', t => {
+  const { db } = setup(t);
+  const broken = structuredClone(prototype);
+  const operation = broken.rows[2][2];
+  delete operation.status;
+  assert.throws(() => db.importSnapshot(broken), { ...invalid, field: 'status' });
+  db.importSnapshot(prototype);
+  assert.throws(() => db.update(2, operation.id, operation), { ...invalid, field: 'status' });
+  assert.equal(db.get(2, operation.id).status, 'Завершена');
 });

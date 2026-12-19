@@ -39,7 +39,7 @@ function initialize(db, readOnly) {
   const { application_id } = db.prepare('PRAGMA application_id').get();
   const { user_version } = db.prepare('PRAGMA user_version').get();
   if (user_version === 0 && application_id === 0 && !readOnly) {
-    const existing = db.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").get();
+    const existing = db.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").get();
     if (!existing) {
       for (const file of ['schema.sql', 'reference-data.sql']) {
         db.exec(readFileSync(new URL(file, import.meta.url), 'utf8'));
