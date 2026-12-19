@@ -1,11 +1,3 @@
--- Дневная сводка. Параметр :day, например '2026-11-02'.
-SELECT d.operation_date, d.type_code, t.name AS type_name,
-       d.operation_count, d.total_kopecks
-FROM v_daily_completed_operations AS d
-JOIN operation_types AS t ON t.code = d.type_code
-WHERE d.operation_date = :day
-ORDER BY d.type_code;
-
 -- Рейтинг за предыдущий календарный месяц. Параметр :as_of, например '2026-12-06'.
 WITH totals AS (
     SELECT type_code, property_id, count(*) AS operation_count,

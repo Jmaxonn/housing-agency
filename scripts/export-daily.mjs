@@ -1,4 +1,4 @@
-import { exportDaily } from './reports.mjs';
+import { exportDaily } from '../src/index.mjs';
 
 const [filename = 'data/housing-agency.sqlite3', directory = 'exports', day] = process.argv.slice(2);
 try {

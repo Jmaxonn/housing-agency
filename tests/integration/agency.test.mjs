@@ -5,11 +5,11 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { openAgency } from './agency-db.mjs';
-import { connect, transaction } from './connection.mjs';
-import { dailySummary, exportDaily, monthlyRanking, yesterday } from './reports.mjs';
+import { dailySummary, exportDaily, monthlyRanking, openAgency } from '../../src/index.mjs';
+import { connect, transaction } from '../../src/storage/connection.mjs';
+import { yesterday } from '../../src/reports/export-daily.mjs';
 
-const fixture = name => JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
+const fixture = name => JSON.parse(readFileSync(new URL(`../../examples/${name}.json`, import.meta.url), 'utf8'));
 const prototype = fixture('prototype');
 const invalid = { code: 'INVALID_DATA' };
 const home = { address: '  ул. Садовая, 7 ', kind: 'Дом', area: '1,01', price: '1.15' };

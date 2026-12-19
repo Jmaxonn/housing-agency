@@ -1,5 +1,9 @@
-import { asAgencyError, AgencyError, connect, transaction } from './connection.mjs';
-import { decimal, filters, identifier, invalid, record, tableFor, tables } from './validation.mjs';
+import { AgencyError, invalid } from '../domain/errors.mjs';
+import { Registry } from '../domain/registries.mjs';
+import { identifier } from '../domain/validation.mjs';
+import { asAgencyError, connect, transaction } from './connection.mjs';
+import { filters } from './filters.mjs';
+import { record, tableFor, tables, toCard } from './records.mjs';
 
 const sources = ['properties', 'clients', 'v_operation_register'];
 const lookupNames = ['property_types', 'client_types', 'operation_types', 'operation_statuses'];
@@ -28,28 +32,10 @@ export function openAgency(filename, options) {
   const codes = entries.map(rows => new Map(rows.map(row => [row.name, row.code])));
   const labels = entries.map(rows => new Map(rows.map(row => [row.code, row.name])));
 
-  function toCard(index, row) {
-    const base = { id: row.id, kind: labels[index].get(row.type_code) };
-    if (index === 0) {
-      return {
-        ...base, address: row.address, area: decimal(row.area_centi_m2, 'area'),
-        price: decimal(row.offer_price_kopecks, 'price'),
-      };
-    }
-    if (index === 1) {
-      return { ...base, name: row.full_name, phone: row.phone, email: row.email ?? '' };
-    }
-    return {
-      ...base, home: row.property_id, client: row.client_id, date: row.operation_date,
-      status: row.status_name, total: decimal(row.amount_kopecks, 'total'),
-      address: row.address, name: row.full_name,
-    };
-  }
-
   function list(index, query = {}, pagination) {
     tableFor(index);
     const { where, values } = filters(index, query, codes);
-    const order = index === 2 ? 'operation_date DESC, id DESC' : 'id';
+    const order = index === Registry.OPERATIONS ? 'operation_date DESC, id DESC' : 'id';
     let sql = `SELECT * FROM ${sources[index]}${where} ORDER BY ${order}`;
     if (pagination !== undefined) {
       const { limit, offset = 0 } = pagination ?? {};
@@ -60,14 +46,14 @@ export function openAgency(filename, options) {
       sql += ' LIMIT ? OFFSET ?';
       values.push(limit, offset);
     }
-    return db.prepare(sql).all(...values).map(row => toCard(index, row));
+    return db.prepare(sql).all(...values).map(row => toCard(index, row, labels));
   }
 
   function get(index, id) {
     tableFor(index);
     const row = db.prepare(`SELECT * FROM ${sources[index]} WHERE id = ?`).get(identifier(id));
     if (!row) missing();
-    return toCard(index, row);
+    return toCard(index, row, labels);
   }
 
   function create(index, id, fields) {
@@ -79,7 +65,7 @@ export function openAgency(filename, options) {
   function update(index, id, fields) {
     const table = tableFor(index);
     const key = identifier(id);
-    if (index === 2 && fields?.status === undefined) invalid('status', 'Укажите статус операции.');
+    if (index === Registry.OPERATIONS && fields?.status === undefined) invalid('status', 'Укажите статус операции.');
     const data = record(index, fields, codes);
     if (fields.id !== undefined && identifier(fields.id) !== key) invalid('id', 'Номер записи изменить нельзя.');
     const assignments = Object.keys(data).map(name => name + ' = ?').join(', ');
@@ -96,7 +82,7 @@ export function openAgency(filename, options) {
       return key;
     } catch (error) {
       // SQLite возвращает SQLITE_CONSTRAINT_TRIGGER для явного ON DELETE RESTRICT.
-      if (index !== 2 && [1811, 787].includes(error.errcode)) {
+      if (index !== Registry.OPERATIONS && [1811, 787].includes(error.errcode)) {
         throw new AgencyError('LINKED_RECORDS', 'Сначала удалите связанные операции.', undefined, error);
       }
       throw error;
@@ -133,7 +119,7 @@ export function openAgency(filename, options) {
         for (const row of rows) {
           const id = identifier(row?.id);
           if (id >= next) invalid('next', 'Следующий номер должен превышать все сохранённые номера.');
-          if (index === 2 && row.status === undefined) invalid('status', 'В копии отсутствует статус операции.');
+          if (index === Registry.OPERATIONS && row.status === undefined) invalid('status', 'В копии отсутствует статус операции.');
           insert(db, table, { id, ...record(index, row, codes) });
         }
         const updated = db.prepare('UPDATE sqlite_sequence SET seq=? WHERE name=?').run(next - 1, table);

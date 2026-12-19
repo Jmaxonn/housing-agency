@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { connect, transaction } from './connection.mjs';
-import { openAgency } from './agency-db.mjs';
+import { connect, transaction } from '../src/storage/connection.mjs';
+import { openAgency } from '../src/index.mjs';
 
 function populate(file) {
   const db = connect(file);

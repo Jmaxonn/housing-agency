@@ -1,31 +1,8 @@
-import { readFileSync, mkdirSync, renameSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { connect } from './connection.mjs';
-import { calendarDate } from './validation.mjs';
-
-const [daily, ranking] = readFileSync(new URL('report-queries.sql', import.meta.url), 'utf8')
-  .trim().split(/;[ \t]*\r?\n/);
-
-function query(filename, sql, params) {
-  const db = connect(filename, { readOnly: true });
-  try {
-    const statement = db.prepare(sql);
-    // Итог по многим операциям может превысить точный диапазон Number.
-    statement.setReadBigInts(true);
-    return statement.all(params);
-  } finally {
-    db.close();
-  }
-}
-
-export function dailySummary(filename, day) {
-  return query(filename, daily, { day: calendarDate(day) });
-}
-
-export function monthlyRanking(filename, asOf) {
-  return query(filename, ranking, { as_of: calendarDate(asOf) });
-}
+import { calendarDate } from '../domain/validation.mjs';
+import { dailySummary } from '../storage/reports.mjs';
 
 export function yesterday(now = new Date()) {
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12);

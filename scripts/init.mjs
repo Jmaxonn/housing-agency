@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { openAgency } from './agency-db.mjs';
+import { openAgency } from '../src/index.mjs';
 
 const [path = 'data/housing-agency.sqlite3', json, ...extra] = process.argv.slice(2);
 let db;
