@@ -2,7 +2,7 @@
   "name": "housing-agency",
   "version": "0.1.0",
   "private": true,
-  "description": "Жилищное агентство — локальный учёт недвижимости, клиентов и операций",
+  "description": "База данных веб-приложения «Жилищное агентство»",
   "type": "module",
   "exports": "./src/index.mjs",
   "engines": {
