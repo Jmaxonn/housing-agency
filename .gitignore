@@ -1,0 +1,9 @@
+*.sqlite3
+*.sqlite3-*
+*.sqlite
+*.db
+data/
+exports/
+node_modules/
+*.log
+*.tmp
