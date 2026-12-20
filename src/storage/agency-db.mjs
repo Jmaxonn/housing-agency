@@ -32,9 +32,7 @@ export function openAgency(filename, options) {
   const codes = entries.map(rows => new Map(rows.map(row => [row.name, row.code])));
   const labels = entries.map(rows => new Map(rows.map(row => [row.code, row.name])));
 
-  function list(index, query = {}, pagination) {
-    tableFor(index);
-    const { where, values } = filters(index, query, codes);
+  function selectRows(index, { where, values }, pagination) {
     const order = index === Registry.OPERATIONS ? 'operation_date DESC, id DESC' : 'id';
     let sql = `SELECT * FROM ${sources[index]}${where} ORDER BY ${order}`;
     if (pagination !== undefined) {
@@ -44,9 +42,26 @@ export function openAgency(filename, options) {
         invalid('pagination', 'Укажите размер страницы от 1 до 1000 и неотрицательное смещение.');
       }
       sql += ' LIMIT ? OFFSET ?';
-      values.push(limit, offset);
+      values = [...values, limit, offset];
     }
     return db.prepare(sql).all(...values).map(row => toCard(index, row, labels));
+  }
+
+  function list(index, query = {}, pagination) {
+    tableFor(index);
+    return selectRows(index, filters(index, query, codes), pagination);
+  }
+
+  function page(index, query = {}, { limit = 10, offset = 0 } = {}) {
+    tableFor(index);
+    const filter = filters(index, query, codes);
+    // Список и общее число совпадений должны относиться к одному состоянию базы.
+    return transaction(db, () => {
+      const items = selectRows(index, filter, { limit, offset });
+      const count = db.prepare(`SELECT count(*) AS total FROM ${sources[index]}${filter.where}`);
+      const { total } = count.get(...filter.values);
+      return { items, total, limit, offset };
+    }, 'DEFERRED');
   }
 
   function get(index, id) {
@@ -129,7 +144,7 @@ export function openAgency(filename, options) {
     });
   }
 
-  const methods = { list, get, create, update, remove, snapshot, importSnapshot };
+  const methods = { list, page, get, create, update, remove, snapshot, importSnapshot };
   const api = {
     close: () => db.close(),
     dictionaries: () => structuredClone(entries),
