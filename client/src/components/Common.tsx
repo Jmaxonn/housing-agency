@@ -12,6 +12,7 @@ export function Select({ label, value, options, placeholder, onChange, id, inval
 }) {
   return <div className="select">
     <select aria-label={label} id={id} aria-invalid={invalid} value={value}
+      aria-describedby={invalid && id ? id + '-error' : undefined}
       onChange={event => onChange(event.target.value)}>
       <option value="">{placeholder}</option>
       {options.map(o => <option key={o.name}>{o.name}</option>)}

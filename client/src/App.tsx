@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ArrowRightLeft, Building2, ChartNoAxesCombined, CheckCircle2, Database, Menu, Users, X } from 'lucide-react';
-import { api, message, type Dictionaries, type Fields, type Section, type Summary } from './api';
+import { ArrowRightLeft, Building2, ChartNoAxesCombined, CheckCircle2, Database, LogOut, Menu, UserRound, Users, X } from 'lucide-react';
+import { api, message, type Employee, type Fields, type Section } from './api';
+import { Login } from './components/Login';
+import { useWorkspace } from './useWorkspace';
 import { config } from './registry';
 import { Confirm, Notice } from './components/Common';
 import { Register } from './components/Register';
@@ -15,52 +17,69 @@ const nav = [
 ] as const;
 
 export function App() {
+  const [employee, setEmployee] = useState<Employee | null>();
+  const [warning, warn] = useState('');
+  const [leaving, setLeaving] = useState(false);
+  const [logoutError, showLogoutError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api.session(controller.signal).then(result => {
+      if (!controller.signal.aborted) setEmployee(result.login === null ? null : result);
+    }).catch(e => {
+      if (!controller.signal.aborted) { warn(message(e)); setEmployee(null); }
+    });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!employee) return;
+    function expire() {
+      warn('Сеанс завершён. Войдите снова.');
+      setEmployee(null);
+    }
+    const timer = setTimeout(expire, Math.max(0, employee.expiresAt - Date.now()));
+    window.addEventListener('agency:expired', expire);
+    const channel = new BroadcastChannel('agency-session');
+    channel.onmessage = expire;
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('agency:expired', expire);
+      channel.close();
+    };
+  }, [employee]);
+  async function logout() {
+    if (leaving) return;
+    setLeaving(true);
+    try {
+      await api.logout();
+      warn('');
+      setEmployee(null);
+      const channel = new BroadcastChannel('agency-session');
+      channel.postMessage('logout');
+      channel.close();
+    } catch (e) { showLogoutError(message(e)); }
+    finally { setLeaving(false); }
+  }
+  if (employee === undefined) return <div className="loginPage" role="status">Проверка входа…</div>;
+  if (!employee) return <Login warning={warning} enter={user => {
+    warn(''); showLogoutError(''); setEmployee(user);
+  }}/>;
+  return <Workspace login={employee.login} logout={logout} leaving={leaving} logoutError={logoutError}/>;
+}
+
+function Workspace({ login, logout, leaving, logoutError }: {
+  login: string; logout: () => void; leaving: boolean; logoutError: string;
+}) {
   const [section, setSection] = useState<Section>('properties');
   const [initial, setInitial] = useState<Fields>({});
   const [view, resetView] = useState(0);
   const [menu, toggle] = useState(false);
-  const [summary, show] = useState<Summary>();
-  const [dictionaries, setDictionaries] = useState<Dictionaries>();
-  const [error, fail] = useState('');
+  const { workspace, error, revision, refresh: sync } = useWorkspace();
+  const { summary, dictionaries, demoAllowed } = workspace ?? {};
+  const [demoError, fail] = useState('');
   const [notice, notify] = useState('');
-  const [reload, retry] = useState(0);
   const [confirm, ask] = useState(false);
-  const [demoAllowed, allowDemo] = useState(false);
-  const [offline, setOffline] = useState(false);
   const [busy, wait] = useState(false);
-
-  useEffect(() => {
-    let disposed = false;
-    let pending = false;
-    let version = '';
-    async function check() {
-      if (pending || document.hidden) return;
-      pending = true;
-      try {
-        const next = await api.revision();
-        if (disposed) return;
-        setOffline(false);
-        allowDemo(next.demoAllowed);
-        if (version !== next.version) {
-          version = next.version;
-          retry(v => v + 1);
-        }
-      } catch {
-        version = '';
-        if (!disposed) setOffline(true);
-      } finally { pending = false; }
-    }
-    void check();
-    const timer = setInterval(check, 3000);
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener('online', check);
-    return () => {
-      disposed = true;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('online', check);
-    };
-  }, []);
 
   function go(target: Section, filters: Fields = {}) {
     setSection(target);
@@ -69,16 +88,6 @@ export function App() {
     toggle(false);
     window.scrollTo(0, 0);
   }
-  useEffect(() => {
-    let ignore = false;
-    fail('');
-    Promise.all([api.summary(), api.dictionaries()]).then(([stats, options]) => {
-      if (ignore) return;
-      show(stats);
-      setDictionaries(options);
-    }).catch(e => { if (!ignore) fail(message(e)); });
-    return () => { ignore = true; };
-  }, [reload]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => notify(''), 3500);
@@ -91,10 +100,11 @@ export function App() {
     return () => window.removeEventListener('keydown', dismiss);
   }, [menu]);
 
-  function refresh(text: string) { notify(text); retry(v => v + 1); }
+  function refresh(text: string) { notify(text); sync(); }
   async function apply() {
     if (busy) return;
     wait(true);
+    fail('');
     try {
       await api.demo();
       go('properties');
@@ -116,15 +126,19 @@ export function App() {
           <Icon size={20}/>{title}
         </button>)}</nav>
       <div className="sideSpace"><Skyline/></div>
-      {demoAllowed && empty && <div className="sideTools">
-        <button onClick={() => { toggle(false); ask(true); }}><Database size={18}/>Учебные данные</button>
-      </div>}
+      <div className="sideTools">
+        {demoAllowed && empty && <button onClick={() => { toggle(false); ask(true); }}><Database size={18}/>Учебные данные</button>}
+        <div className="employee"><UserRound size={18}/><strong title={login}>{login}</strong>
+          <button onClick={logout} disabled={leaving} aria-label="Выйти" title="Выйти"><LogOut size={18}/>Выйти</button>
+        </div>
+        {logoutError && <p role="alert">{logoutError}</p>}
+      </div>
     </aside>
     <main>
-      {offline && <Notice>Нет связи с сервером. Данные могут устареть. Пытаемся подключиться…</Notice>}
-      {!offline && error && <Notice retry={() => retry(v => v + 1)}>{error}</Notice>}
-      {section === 'reports' ? <Reports revision={reload} related={filters => go('operations', filters)}/> : dictionaries && summary ?
-        <Register key={view} revision={reload} registry={section} summary={summary} dictionaries={dictionaries}
+      {error && <Notice retry={sync}>{error}{workspace && ' Данные могут устареть.'}</Notice>}
+      {demoError && <Notice>{demoError}</Notice>}
+      {section === 'reports' ? <Reports revision={revision} related={filters => go('operations', filters)}/> : dictionaries && summary ?
+        <Register key={view} revision={revision} registry={section} summary={summary} dictionaries={dictionaries}
           initial={initial} refresh={refresh} related={filters => go('operations', filters)}/> :
         !error && <p role="status">Загрузка реестров…</p>}
     </main>

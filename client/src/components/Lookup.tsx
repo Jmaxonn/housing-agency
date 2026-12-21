@@ -1,14 +1,17 @@
 import { useState, useEffect, useRef } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { api, message, type RecordRow } from '../api';
-import { display } from '../registry';
+import { display, formatDay, saleBlocked } from '../registry';
 
-export function Lookup({ field, value, set, filter = false, invalid }: {
-  field: 'home' | 'client'; value: string; set: (value: string) => void; filter?: boolean; invalid?: boolean;
+export function Lookup({ field, value, set, filter = false, invalid, revision, purpose, original, caption, exclude }: {
+  field: 'home' | 'client' | 'owner'; value: string; set: (value: string, selected?: RecordRow) => void; filter?: boolean; invalid?: boolean;
+  caption?: string; exclude?: number | null;
+  revision: number;
+  purpose?: string; original?: RecordRow;
 }) {
   const home = field === 'home';
   const registry = home ? 'properties' : 'clients';
-  const title = home ? 'Объект' : 'Клиент';
+  const title = caption || (home ? 'Объект' : 'Клиент');
   const [selected, select] = useState<RecordRow>();
   const [rows, setRows] = useState<RecordRow[]>([]);
   const [open, toggle] = useState(false);
@@ -19,13 +22,19 @@ export function Lookup({ field, value, set, filter = false, invalid }: {
   const [loading, wait] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const label = (row: RecordRow) => display(row, field);
+  const unavailable = (row: RecordRow): boolean => home
+    ? !filter && (!row.purpose || (!!purpose && purpose !== row.purpose) || saleBlocked(row, original))
+    : row.id === exclude;
+  const role = field === 'owner' ? (purpose === 'Аренда' ? 'Арендодатель' : 'Продавец')
+    : purpose === 'Аренда' ? 'Арендатор' : 'Покупатель';
   useEffect(() => {
     if (!value) { select(undefined); return; }
-    let ignore = false;
-    api.get(registry, Number(value)).then(r => { if (!ignore) select(r); })
-      .catch(() => { if (!ignore) select(undefined); });
-    return () => { ignore = true; };
-  }, [value, registry]);
+    const controller = new AbortController();
+    api.get(registry, Number(value), controller.signal).then(r => { if (!controller.signal.aborted) select(r); })
+      .catch(() => { if (!controller.signal.aborted) select(undefined); });
+    return () => controller.abort();
+  }, [value, registry, revision]);
+  useEffect(() => { move(0); }, [revision]);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
@@ -34,7 +43,9 @@ export function Lookup({ field, value, set, filter = false, invalid }: {
     wait(true);
     fail('');
     const timer = setTimeout(() => {
-      api.page(registry, { search }, offset, controller.signal, 20).then(page => {
+      const query: Record<string, string> = purpose ? (home ? { purpose } : { kind: role }) :
+        field === 'owner' ? { owners: '1' } : {};
+      api.page(registry, { search, ...query }, offset, controller.signal, 20).then(page => {
         if (controller.signal.aborted) return;
         setRows(old => offset ? [...old, ...page.items] : page.items);
         count(page.total);
@@ -46,10 +57,11 @@ export function Lookup({ field, value, set, filter = false, invalid }: {
       controller.abort();
       document.removeEventListener('mousedown', outside);
     };
-  }, [open, search, offset, registry]);
-  const placeholder = filter ? (home ? 'Все объекты' : 'Все клиенты') : (home ? 'Выберите объект' : 'Выберите клиента');
+  }, [open, search, offset, registry, revision, purpose, role, field]);
+  const placeholder = filter ? (home ? 'Все объекты' : 'Все участники') :
+    home ? 'Выберите объект' : field === 'owner' ? 'Выберите владельца' : !purpose ? 'Сначала выберите вид операции' : 'Выберите клиента';
   function choose(row?: RecordRow) {
-    set(row ? String(row.id) : '');
+    set(row ? String(row.id) : '', row);
     select(row);
     toggle(false);
     ref.current?.querySelector('button')?.focus();
@@ -61,7 +73,8 @@ export function Lookup({ field, value, set, filter = false, invalid }: {
       event.preventDefault(); event.stopPropagation(); toggle(false); ref.current?.querySelector('button')?.focus();
     }
   }}>
-    <button className="pick" type="button" aria-label={title} aria-expanded={open} aria-invalid={invalid}
+    <button className="pick" type="button" aria-label={title} disabled={!filter && field === 'client' && !purpose} aria-expanded={open} aria-invalid={invalid}
+      aria-describedby={invalid ? field + '-error' : undefined}
       id={filter ? undefined : field} onClick={() => { find(''); move(0); setRows([]); toggle(!open); }}>
       <span>{value ? (selected && String(selected.id) === value ? label(selected) : '№ ' + value) : placeholder}</span>
       <ChevronDown size={16}/>
@@ -70,14 +83,21 @@ export function Lookup({ field, value, set, filter = false, invalid }: {
       <div className="search"><Search size={16}/><input autoFocus value={search}
         aria-label={'Поиск — ' + title} placeholder={home ? 'Введите адрес' : 'ФИО или телефон'}
         onChange={e => { find(e.target.value); move(0); setRows([]); }}
-        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (rows[0]) choose(rows[0]); } }}/></div>
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (rows[0] && !unavailable(rows[0])) choose(rows[0]); } }}/></div>
       {value && <button type="button" onClick={() => choose()}><X size={14}/>Очистить выбор</button>}
-      {rows.map(row => <button type="button" key={row.id} onClick={() => choose(row)}>
-        <span>{label(row)}<small>№ {row.id} · {home ? display(row, 'area') : display(row, 'phone')}</small></span>
+      {rows.map(row => <button type="button" key={row.id} disabled={unavailable(row)} onClick={() => choose(row)}>
+        <span>{label(row)}<small>№ {row.id} · {home
+          ? [row.purpose, display(row, 'listingStatus')].filter(Boolean).join(' · ') + (row.occupiedThrough ? ' по ' + formatDay(row.occupiedThrough) : '')
+          : row.kind + ' · ' + display(row, 'phone') + (row.id === exclude ? ' · владелец' : '')}</small></span>
       </button>)}
       {!loading && rows.length < total && !error && <button type="button" onClick={() => move(rows.length)}>Показать ещё</button>}
       {(loading || error || !rows.length) && <p>{loading ? 'Загрузка…' : error || (search ? 'Ничего не найдено' :
         'Сначала добавьте запись в разделе «' + (home ? 'Недвижимость' : 'Клиенты') + '».')}</p>}
     </div>}
+    {home && !invalid && selected && String(selected.id) === value && unavailable(selected) &&
+      <small className="error" role="alert">{!selected.purpose ? 'Укажите владельца в карточке недвижимости.' :
+        purpose && selected.purpose !== purpose ? 'Назначение объекта изменилось. Выберите другой объект.' :
+        selected.saleStatus === 'Продан' ? 'Объект уже продан.' :
+        'Объект в резерве. Откройте запланированную продажу.'}</small>}
   </div>;
 }

@@ -4,7 +4,7 @@ import { fail } from './errors.mjs';
 export function localOnly(req, res, next) {
   const host = req.get('host');
   const origin = req.get('origin');
-  if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) ||
+  if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) || req.get('sec-fetch-site') === 'cross-site' ||
       (origin !== undefined && origin !== 'http://' + host)) {
     return fail(res, 403, 'FORBIDDEN', 'Разрешены только локальные запросы с этого адреса.');
   }
@@ -22,6 +22,9 @@ export function validateBody(fields) {
     }
     for (const key of Object.keys(body)) {
       if (key === 'id' && req.method === 'PUT') continue;
+      // PUT может получить всю карточку из GET. Вычисляемые поля не записываются.
+      if (req.method === 'PUT' && fields.includes('apartment') &&
+          ['purpose', 'saleStatus', 'saleConflict', 'ownerName', 'rentStatus', 'occupiedThrough'].includes(key)) continue;
       if (!fields.includes(key)) {
         return fail(res, 400, 'INVALID_DATA', 'Поле недоступно для записи.', key);
       }

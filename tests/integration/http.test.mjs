@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openAgency } from 'housing-agency';
 import { createApp } from '../../server/src/app.mjs';
+import { testEmployee, signIn } from '../helpers/employee.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../../examples/prototype.json', import.meta.url), 'utf8'));
 const home = { address: ' ул. Чехова, 7 ', kind: 'Дом', area: '92,15', price: 5200000 };
@@ -15,7 +16,8 @@ const sale = { home: 1, client: 1, kind: 'Продажа', date: '2028-02-29', t
 async function serve(t, { copy, file = ':memory:', readOnly = false } = {}) {
   const db = openAgency(file, { readOnly });
   if (copy) db.importSnapshot(copy);
-  const server = createApp(db).listen(0, '127.0.0.1');
+  const { employees, credentials } = await testEmployee(t);
+  const server = createApp(db, employees).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `http://127.0.0.1:${server.address().port}/api`;
   let closed = false;
@@ -26,13 +28,14 @@ async function serve(t, { copy, file = ':memory:', readOnly = false } = {}) {
     db.close();
   }
   t.after(close);
+  const cookie = await signIn(url, credentials);
 
   async function request(method, path, status, data, options = {}) {
     const response = await fetch(url + path, {
       method,
       body: data === undefined ? undefined : JSON.stringify(data),
-      headers: { 'Content-Type': 'application/json' },
       ...options,
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, ...options.headers },
       signal: AbortSignal.timeout(6000),
     });
     const text = await response.text();
@@ -53,16 +56,18 @@ async function serve(t, { copy, file = ':memory:', readOnly = false } = {}) {
     return result;
   }
 
-  return { request, close, url };
+  return { request, close, url, cookie };
 }
 
 test('HTTP — счётчики меняются после записи, примеры не заменяют заполненную базу', async t => {
   const { request } = await serve(t);
   assert.equal((await request('GET', '/overview', 200)).properties.total, 0);
   await request('POST', '/demo', 400, {});
-  await request('POST', '/properties', 201, home);
+  const seller = await request('POST', '/clients', 201, { ...client, kind: 'Продавец' });
+  await request('POST', '/properties', 201, { ...home, owner: seller.id });
   assert.equal((await request('POST', '/demo', 409, { confirm: 'demo' })).error.code, 'NOT_EMPTY');
   await request('DELETE', '/properties/1', 204);
+  await request('DELETE', '/clients/' + seller.id, 204);
   assert.deepEqual((await request('POST', '/demo', 200, { confirm: 'demo' })).counts, [7, 6, 6]);
   const stats = await request('GET', '/overview', 200);
   assert.deepEqual(stats.properties, { total: 7, apartment: 4, house: 2, room: 1 });
@@ -86,10 +91,11 @@ test('HTTP — все дневные сводки от новых к стары�
     { date: '2026-12-09', kind: 'Продажа', count: 1, kopecks: '610000000' },
     { date: '2026-11-12', kind: 'Аренда', count: 1, kopecks: '2500000' },
   ] });
-  const done = { ...sale, status: 'Завершена' };
+  const extra = await request('POST', '/properties', 201, { ...home, owner: 3 });
+  const done = { ...sale, home: extra.id, status: 'Завершена' };
   await request('POST', '/operations', 201, done);
-  await request('POST', '/operations', 201, { ...done, total: '12.30' });
-  await request('POST', '/operations', 201, { ...done, kind: 'Аренда', total: '1000' });
+  await request('POST', '/operations', 201, { ...done, home: 3, total: '12.30' });
+  await request('POST', '/operations', 201, { ...done, home: 2, client: 2, endDate: '2028-03-15', kind: 'Аренда', total: '1000' });
   const { items } = await request('GET', '/reports', 200);
   assert.equal(items.length, 5);
   assert.deepEqual(items.slice(0, 2), [
@@ -99,13 +105,14 @@ test('HTTP — все дневные сводки от новых к стары�
 });
 
 test('HTTP — изменения видны второму сотруднику, устаревшие правки и удаление отклонены', async t => {
-  const { request, url } = await serve(t);
+  const { request, url, cookie } = await serve(t);
   const version = async () => (await request('GET', '/revision', 200)).version;
   const before = await version();
-  await request('POST', '/properties', 201, home);
+  const seller = await request('POST', '/clients', 201, { ...client, kind: 'Продавец' });
+  await request('POST', '/properties', 201, { ...home, owner: seller.id });
   const after = await version();
   assert.notEqual(after, before);
-  const card = await fetch(url + '/properties/1');
+  const card = await fetch(url + '/properties/1', { headers: { Cookie: cookie } });
   const etag = card.headers.get('etag');
   assert.ok(etag);
   const property = await card.json();
@@ -131,10 +138,11 @@ test('HTTP — доступность сервера и четыре справ�
 
 test('HTTP — создание, чтение, изменение и удаление во всех реестрах', async t => {
   const { request } = await serve(t);
-  const property = await request('POST', '/properties', 201, home);
+  const buyer = await request('POST', '/clients', 201, client);
+  const owner = await request('POST', '/clients', 201, { ...client, kind: 'Продавец', name: 'Владелец' });
+  const property = await request('POST', '/properties', 201, { ...home, owner: owner.id });
   assert.equal(property.area, 92.15);
   assert.equal(property.address, home.address.trim());
-  const buyer = await request('POST', '/clients', 201, client);
   assert.equal(buyer.phone, '+79991234567');
   assert.equal(buyer.email, '');
   const operation = await request('POST', '/operations', 201, sale);
@@ -183,7 +191,9 @@ test('HTTP — неверные ссылки, значения и попытка
   const old = await request('GET', '/operations/1', 200);
   const bad = await request('POST', '/operations', 422, { ...sale, client: 9999 });
   assert.equal(bad.error.code, 'INVALID_REFERENCE');
-  await request('PUT', '/operations/1', 422, { ...sale, home: 9999, status: 'Завершена' });
+  assert.equal(bad.error.field, 'client');
+  const missingHome = await request('PUT', '/operations/1', 422, { ...sale, home: 9999, status: 'Завершена' });
+  assert.equal(missingHome.error.field, 'home');
   for (const [path, body, field] of [
     ['/clients', { ...client, phone: '123' }, 'phone'],
     ['/properties', { ...home, area: 0 }, 'area'],
@@ -231,7 +241,8 @@ test('HTTP — повторное открытие файла и ошибка з
   const file = join(dir, 'http.sqlite3');
   try {
     const writer = await serve(t, { file });
-    const row = await writer.request('POST', '/properties', 201, home);
+    const seller = await writer.request('POST', '/clients', 201, { ...client, kind: 'Продавец' });
+    const row = await writer.request('POST', '/properties', 201, { ...home, owner: seller.id });
     await writer.close();
     const reader = await serve(t, { file, readOnly: true });
     try {

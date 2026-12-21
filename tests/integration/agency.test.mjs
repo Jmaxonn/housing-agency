@@ -14,6 +14,14 @@ const prototype = fixture('prototype');
 const invalid = { code: 'INVALID_DATA' };
 const home = { address: '  ул. Садовая, 7 ', kind: 'Дом', area: '1,01', price: '1.15' };
 const client = { name: ' Анна Петрова ', kind: 'Покупатель', phone: '+7 (999) 123-45-67' };
+const owner = { name: 'Николай Волков', kind: 'Продавец', phone: '79991234568' };
+const landlord = { ...owner, kind: 'Арендодатель' };
+const tenant = { ...client, kind: 'Арендатор' };
+function participants(db, rent = false) {
+  db.create(1, null, rent ? tenant : client);
+  db.create(1, null, rent ? landlord : owner);
+  db.create(0, null, { ...home, owner: 2 });
+}
 const sale = { home: 1, client: 1, kind: 'Продажа', total: '123.45', date: '2028-02-29' };
 
 function setup(t, copy) {
@@ -35,21 +43,138 @@ function check(sql) {
   assert.equal(sql.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
 }
 
+test('Назначение определяется владельцем и защищено при изменении клиента, объекта и операции', t => {
+  const { db, sql } = setup(t);
+  participants(db);
+  db.create(1, null, landlord);
+  db.create(1, null, tenant);
+  const lease = { ...sale, client: 4, kind: 'Аренда', status: 'Планируется', date: '2098-01-01', endDate: '2098-01-31' };
+  for (const id of [null, 1, 4]) {
+    assert.throws(() => db.create(0, null, { ...home, owner: id }), { ...invalid, field: 'owner' });
+  }
+  assert.equal(db.get(0, 1).purpose, 'Продажа');
+  assert.equal(db.get(0, 1).rentStatus, undefined);
+  assert.throws(() => db.create(2, null, lease), { ...invalid, field: 'home' });
+  assert.throws(() => db.create(2, null, { ...sale, client: 4 }), { ...invalid, field: 'client' });
+  db.update(1, 2, { ...owner, kind: 'Арендодатель' });
+  assert.equal(db.get(0, 1).purpose, 'Аренда');
+  assert.equal(db.get(0, 1).saleStatus, undefined);
+  assert.throws(() => db.create(2, null, sale), { ...invalid, field: 'home' });
+  const id = db.create(2, null, lease);
+  assert.throws(() => db.update(1, 2, owner), { ...invalid, field: 'kind' });
+  assert.throws(() => db.update(1, 4, client), { ...invalid, field: 'kind' });
+  assert.throws(() => db.update(0, 1, { ...home, owner: 3 }), { ...invalid, field: 'owner' });
+  assert.throws(() => db.update(2, id, { ...sale, status: 'Планируется' }), { ...invalid, field: 'home' });
+  assert.throws(() => sql.exec("UPDATE operations SET type_code='sale', rent_end=NULL, client_id=1"), /wrong listing/);
+  assert.throws(() => sql.exec("UPDATE clients SET type_code='seller' WHERE id=2"), /role locked/);
+  db.update(2, id, { ...lease, status: 'Отменена' });
+  db.update(1, 2, owner);
+  assert.throws(() => db.update(2, id, lease), { ...invalid, field: 'home' });
+  assert.equal(db.get(0, 1).purpose, 'Продажа');
+  check(sql);
+});
+
+test('Аренда включает обе даты, учитывает брони, перенос и отмену', t => {
+  const { db, sql } = setup(t);
+  participants(db, true);
+  const rent = { ...sale, kind: 'Аренда', date: '2027-01-05', endDate: '2027-01-10', status: 'Завершена' };
+  const conflict = { code: 'RENT_CONFLICT', field: 'endDate' };
+  for (const endDate of [undefined, '2027-02-29', '2027-01-04']) {
+    assert.throws(() => db.create(2, null, { ...rent, endDate }), { ...invalid, field: 'endDate' });
+  }
+  assert.throws(() => db.create(2, null, { ...rent, client: 2 }), { ...invalid, field: 'client' });
+  const id = db.create(2, null, rent);
+  db.update(2, id, { ...rent, total: '150' });
+  for (const [first, last] of [['01','05'], ['06','08'], ['04','11'], ['10','11']]) {
+    assert.throws(() => db.create(2, null, { ...rent, status: 'Планируется',
+      date: '2027-01-' + first, endDate: '2027-01-' + last }), conflict);
+  }
+  const next = { ...rent, status: 'Планируется', date: '2027-01-11', endDate: '2027-01-11' };
+  const booking = db.create(2, null, next);
+  assert.throws(() => db.update(2, id, { ...rent, endDate: next.date }), conflict);
+  assert.throws(() => sql.prepare("UPDATE operations SET rent_end='2027-01-11' WHERE id=?").run(id), /rent overlap/);
+  db.update(2, booking, { ...next, status: 'Отменена' });
+  db.update(2, id, { ...rent, endDate: next.date });
+  assert.throws(() => db.update(2, booking, next), conflict);
+  const second = db.create(0, null, { ...home, address: 'Мира, 2', owner: 2 });
+  db.create(2, null, { ...rent, home: second });
+  check(sql);
+});
+
+test('Занятость на сегодня и история сторон после перехода собственности', t => {
+  const { db, sql } = setup(t);
+  participants(db, true);
+  const { today, yesterday } = sql.prepare("SELECT date('now','localtime') today, date('now','localtime','-1 day') yesterday").get();
+  const rent = { ...sale, kind: 'Аренда', date: yesterday, endDate: today, status: 'Планируется' };
+  const id = db.create(2, null, rent);
+  assert.equal(db.get(0, 1).rentStatus, 'В резерве');
+  db.update(2, id, { ...rent, status: 'Завершена' });
+  assert.equal(db.get(0, 1).rentStatus, 'Сдан');
+  assert.equal(db.get(0, 1).occupiedThrough, today);
+  db.update(2, id, { ...rent, status: 'Завершена', endDate: yesterday });
+  assert.equal(db.get(0, 1).rentStatus, 'Свободен');
+  db.update(1, 2, owner);
+  db.update(1, 1, client);
+  const purchase = db.create(2, null, { ...sale, date: today, status: 'Завершена' });
+  assert.equal(db.get(0, 1).owner, 1);
+  assert.equal(db.get(2, id).owner, 2);
+  assert.equal(db.get(2, purchase).owner, 2);
+  assert.throws(() => db.remove(1, 2), { code: 'LINKED_RECORDS' });
+  db.update(2, purchase, { ...sale, date: today, status: 'Отменена' });
+  assert.equal(db.get(0, 1).owner, 2);
+});
+
+test('Для квартиры и комнаты нужен отдельный номер, у дома его нет', t => {
+  const { db, sql } = setup(t);
+  db.create(1, null, owner);
+  for (const kind of ['Квартира', 'Комната']) {
+    for (const apartment of [undefined, '', 0, -1, 1.5, 'abc', '1000000']) {
+      assert.throws(() => db.create(0, null, { ...home, kind, apartment }), { ...invalid, field: 'apartment' });
+    }
+    const id = db.create(0, null, { ...home, owner: 1, kind, apartment: '45' });
+    assert.equal(db.get(0, id).apartment, 45);
+    assert.throws(() => sql.prepare('UPDATE properties SET apartment_no=NULL WHERE id=?').run(id), /missing apartment/);
+    db.update(0, id, { ...home, apartment: 45 });
+    assert.equal(db.get(0, id).apartment, undefined);
+  }
+  assert.throws(() => sql.exec("UPDATE properties SET type_code='room'"), /missing apartment/);
+});
+
+test('Резерв, продажа, отмена и повторная активация проверяются и в SQLite', t => {
+  const { db, sql } = setup(t);
+  participants(db);
+  const planned = db.create(2, null, sale);
+  const done = { ...sale, status: 'Завершена' };
+  assert.equal(db.get(0, 1).saleStatus, 'В резерве');
+  for (const fields of [sale, done]) assert.throws(() => db.create(2, null, fields), { code: 'SALE_CONFLICT' });
+  db.update(2, planned, done);
+  assert.equal(db.get(0, 1).saleStatus, 'Продан');
+  const cancelled = { ...sale, status: 'Отменена' };
+  const other = db.create(2, null, cancelled);
+  assert.throws(() => db.update(2, other, done), { code: 'SALE_CONFLICT' });
+  assert.throws(() => sql.prepare("UPDATE operations SET status_code='planned' WHERE id=?").run(other), /sale already/);
+  db.update(2, planned, cancelled);
+  assert.equal(db.get(0, 1).saleStatus, 'Доступен');
+  db.update(2, other, done);
+  assert.equal(db.get(0, 1).saleStatus, 'Продан');
+  db.remove(2, other);
+  assert.equal(db.get(0, 1).saleStatus, 'Доступен');
+});
+
 test('T01. Пустая база, справочники, создание карточек и високосная дата', t => {
   const { db, sql } = setup(t);
   assert.deepEqual(db.snapshot(), { next: [1, 1, 1], rows: [[], [], []] });
   assert.deepEqual(db.dictionaries().map(d => d.length), [3, 4, 2, 3]);
-  assert.equal(db.create(0, null, home), 1);
-  assert.equal(db.create(1, null, client), 1);
+  participants(db);
   assert.equal(db.create(2, null, sale), 1);
   assert.deepEqual(db.get(2, 1), { ...sale, id: 1, total: 123.45, address: home.address.trim(),
-    name: client.name.trim(), status: 'Планируется' });
+    name: client.name.trim(), owner: 2, ownerName: owner.name, status: 'Планируется' });
   assert.equal(db.get(1, 1).phone, '+79991234567');
   assert.equal(sql.prepare('SELECT email FROM clients').get().email, null);
   const row = sql.prepare('SELECT * FROM properties').get();
   assert.equal(row.area_centi_m2, 101);
   assert.equal(row.offer_price_kopecks, 115);
-  assert.equal(db.create(1, null, client), 2);
+  assert.equal(db.create(1, null, client), 3);
   check(sql);
 });
 
@@ -89,8 +214,7 @@ test('T03. Внешние ключи и недействительные ссы�
 
 test('T04. Защита ID и запрет удаления даже при отменённой операции', t => {
   const { db, sql } = setup(t);
-  db.create(0, null, home);
-  db.create(1, null, client);
+  participants(db);
   db.create(2, null, { ...sale, status: 'Отменена' });
   for (const index of [0, 1]) assert.throws(() => db.remove(index, 1), { code: 'LINKED_RECORDS' });
   for (const table of ['properties', 'clients', 'operations']) {
@@ -100,7 +224,7 @@ test('T04. Защита ID и запрет удаления даже при от
   assert.throws(() => sql.exec('UPDATE properties SET id=50'), /immutable/);
   for (const i of [0, 1]) db.remove(i, 1);
   assert.throws(() => db.remove(2, 1), { code: 'NOT_FOUND' });
-  assert.equal(db.create(0, null, home), 2);
+  assert.equal(db.create(0, null, { ...home, owner: 2 }), 2);
   check(sql);
 });
 
@@ -109,7 +233,7 @@ test('T05. Поиск, совместные фильтры, обновление
   assert.equal(db.list(0, { search: 'фРуНзЕ' }).length, 1);
   assert.equal(db.list(1, { kind: 'Арендатор' }).length, 2);
   assert.equal(db.list(1, { search: '000002' }).length, 1);
-  assert.equal(db.list(2, { home: 1 }).length, 2);
+  assert.equal(db.list(2, { home: 1 }).length, 1);
   assert.equal(db.list(2, { client: '2' }).length, 2);
   const filter = { home: 1, client: 2, kind: 'Аренда', status: 'Завершена',
     from: '2026-11-01', to: '2026-11-30', search: 'ФРУНЗЕ' };
@@ -124,7 +248,7 @@ test('T05. Поиск, совместные фильтры, обновление
   db.update(1, 2, { ...db.get(1, 2), name: 'Семён Чернов' });
   const result = db.list(2, { ...filter, from: '2026-11-12', to: '2026-11-12', search: 'сЕМЁн' });
   assert.equal(result.length, 1);
-  assert.equal(result[0].address, 'Новый адрес');
+  assert.equal(result[0].address, 'Новый адрес, кв. 12');
   assert.equal(db.get(2, 1).total, 4800000);
 });
 
@@ -154,7 +278,7 @@ test('T07. Сводка, повторный CSV и рейтинг отдельн
   assert.deepEqual(readdirSync(out), ['2026-11-02.csv']);
   assert.match(readFileSync(path, 'utf8'), /2026-11-02;"Аренда";2;69000,00\r\n$/);
   assert.deepEqual(monthlyRanking(file, '2026-12-06').map(x => [x.property_id, x.total_kopecks]),
-    [[1n, 6900000n], [2n, 815000000n]]);
+    [[3n, 3500000n], [1n, 3400000n], [2n, 815000000n]]);
   assert.equal(yesterday(new Date(2028, 2, 1, 1)), '2028-02-29');
   assert.equal(yesterday(new Date(2027, 0, 1)), '2026-12-31');
 });
@@ -181,9 +305,9 @@ test('Перенос JSON целиком, сохранение счётчико�
   assert.deepEqual(db.importSnapshot(copy), [7, 6, 6]);
   assert.deepEqual(db.snapshot(), copy);
   assert.throws(() => db.importSnapshot(copy), { code: 'NOT_EMPTY' });
-  assert.equal(db.create(0, null, home), 11);
+  assert.equal(db.create(0, null, { ...home, owner: 3 }), 11);
   assert.equal(db.create(1, null, client), 21);
-  assert.equal(db.create(2, null, sale), 31);
+  assert.equal(db.create(2, null, { ...sale, home: 11 }), 31);
   check(sql);
 });
 
@@ -208,7 +332,7 @@ test('Аварийный выход процесса до COMMIT сохраня�
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
     import { DatabaseSync } from 'node:sqlite';
     const db = new DatabaseSync(process.argv[1]);
-    db.exec('PRAGMA cache_size=1; BEGIN IMMEDIATE; DELETE FROM operations; DELETE FROM clients;');
+    db.exec('PRAGMA cache_size=1; BEGIN IMMEDIATE; DELETE FROM operations; DELETE FROM properties; DELETE FROM clients;');
     process.exit(37);
   `, file], { timeout: 10000, windowsHide: true });
   assert.equal(result.status, 37, String(result.stderr));
@@ -218,13 +342,14 @@ test('Аварийный выход процесса до COMMIT сохраня�
 
 test('Декабрь при смене года, первые пять, равные суммы и границы периода', t => {
   const { db, file } = setup(t);
-  db.create(1, null, client);
+  db.create(1, null, tenant);
+  db.create(1, null, landlord);
   for (let id = 1; id <= 7; id++) {
-    db.create(0, null, { ...home, address: 'Дом ' + id });
-    db.create(2, null, { ...sale, home: id, date: '2026-12-31', status: 'Завершена' });
+    db.create(0, null, { ...home, owner: 2, address: 'Дом ' + id });
+    db.create(2, null, { ...sale, kind: 'Аренда', home: id, date: '2026-12-31', endDate: '2026-12-31', status: 'Завершена' });
   }
   for (const date of ['2026-11-30', '2026-12-01', '2027-01-01']) {
-    db.create(2, null, { ...sale, home: 7, date, status: 'Завершена' });
+    db.create(2, null, { ...sale, kind: 'Аренда', home: 7, date, endDate: date, status: 'Завершена' });
   }
   const top = monthlyRanking(file, '2027-01-31');
   assert.deepEqual(top.map(x => x.property_id), [7n, 1n, 2n, 3n, 4n]);

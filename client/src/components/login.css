@@ -1,0 +1,40 @@
+.loginPage {
+  min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+  margin: 0; max-width: none; padding: 32px 18px 8vh;
+  background: #fff;
+}
+.loginWrap { width: min(100%, 432px) }
+.loginBrand {
+  display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--navy);
+  margin-bottom: 27px; font-size: clamp(18px, 5vw, 23px); font-weight: 800; letter-spacing: -.65px;
+}
+.loginBrand img { width: 46px; padding: 7px; background: var(--navy); border-radius: 14px }
+.loginCard {
+  display: grid; padding: 36px 38px; background: #fff; border: 1px solid #dfe9eb;
+  border-radius: 22px; box-shadow: 0 24px 52px #18394514, 0 5px 12px #16374408;
+}
+.loginCard h1 { font-size: 24px; letter-spacing: -.75px; margin-bottom: 6px }
+.loginCard label { font-weight: 700; margin: 20px 0 8px; font-size: 14px }
+.loginInput { display: flex; align-items: center; position: relative; color: var(--muted) }
+.loginInput > svg { position: absolute; left: 15px; pointer-events: none }
+.loginInput input { height: 49px; padding: 0 43px; border-radius: 10px; color: var(--navy); font-size: 15px }
+.loginInput:focus-within > svg { color: var(--green) }
+.loginInput .iconBtn { position: absolute; right: 7px; width: 34px }
+.loginCard .primary { justify-self: end; gap: 16px; height: 45px; padding-inline: 23px; margin-top: 27px }
+.loginCard .error { margin-top: 14px; font-size: 13px; font-weight: 600 }
+.employee { display: flex; gap: 10px; padding-left: 12px; align-items: center; color: white }
+.employee strong { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.employee button { width: auto; margin-left: auto; padding: 0 8px; gap: 7px; color: #b6d2dd }
+.sideTools [role=alert] { font-size: 13px; color: #ffcbbe; padding-inline: 10px }
+@media (max-width: 480px) {
+  .loginCard { padding: 26px 22px; border-radius: 18px }
+  .loginCard h1 { font-size: 21px }
+  .loginInput input { font-size: 16px }
+  .loginBrand { gap: 9px; margin-bottom: 19px }
+  .loginBrand img { width: 39px }
+}
+@media (max-height: 570px) {
+  .loginPage { padding-block: 20px }
+  .loginBrand { margin-bottom: 14px }
+  .loginCard { padding-block: 22px }
+}

@@ -14,9 +14,9 @@ WITH totals AS (
     FROM totals
 )
 SELECT r.type_code, t.name AS type_name, r.position, r.property_id,
-       p.address, r.operation_count, r.total_kopecks
+       p.full_address AS address, r.operation_count, r.total_kopecks
 FROM ranked AS r
-JOIN properties AS p ON p.id = r.property_id
+JOIN v_property_register AS p ON p.id = r.property_id
 JOIN operation_types AS t ON t.code = r.type_code
 WHERE r.position <= 5
 ORDER BY r.type_code, r.position;

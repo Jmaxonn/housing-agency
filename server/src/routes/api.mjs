@@ -44,9 +44,13 @@ export function apiRoutes(db, shared) {
     res.json({ propertyTypes, clientTypes, operationTypes, operationStatuses });
   }).all(readOnly);
 
-  router.use('/properties', registryRoutes(db, Registry.PROPERTIES, ['address', 'kind', 'area', 'price']));
+  router.get('/properties/:id/rental', (req, res) => {
+    const { from, to, exclude } = req.query;
+    res.json({ conflict: db.rentalConflict(req.params.id, from, to, exclude) });
+  });
+  router.use('/properties', registryRoutes(db, Registry.PROPERTIES, ['address', 'kind', 'apartment', 'area', 'price', 'owner']));
   router.use('/clients', registryRoutes(db, Registry.CLIENTS, ['name', 'kind', 'phone', 'email']));
   router.use('/operations', registryRoutes(db, Registry.OPERATIONS,
-    ['home', 'client', 'kind', 'date', 'status', 'total']));
+    ['home', 'owner', 'client', 'kind', 'date', 'endDate', 'status', 'total']));
   return router;
 }

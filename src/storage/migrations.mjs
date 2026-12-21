@@ -5,6 +5,9 @@ const applicationId = 0x48414731; // HAG1
 // Номер версии совпадает с позицией шага в списке, начиная с 1.
 const steps = [
   ['001/schema.sql', '001/reference-data.sql'],
+  ['002/property-sale.sql'],
+  ['003/rentals-owners.sql'],
+  ['004/listings.sql'],
 ];
 
 function incompatible() {

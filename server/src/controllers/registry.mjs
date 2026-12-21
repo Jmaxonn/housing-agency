@@ -32,13 +32,15 @@ export function registryController(db, registry) {
 
     create(req, res) {
       const id = db.create(registry, null, req.body);
-      res.location(`${req.baseUrl}/${id}`).status(201).json(db.get(registry, id));
+      const row = db.get(registry, id);
+      res.location(`${req.baseUrl}/${id}`).set('ETag', tag(row)).status(201).json(row);
     },
 
     replace(req, res) {
       if (!current(req, res)) return;
       const id = db.update(registry, req.params.id, req.body);
-      res.json(db.get(registry, id));
+      const row = db.get(registry, id);
+      res.set('ETag', tag(row)).json(row);
     },
 
     remove(req, res) {

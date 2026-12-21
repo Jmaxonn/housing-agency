@@ -36,7 +36,7 @@ export function connect(filename, { readOnly = false } = {}) {
     if (readOnly) migrate(db, { readOnly });
     else transaction(db, () => migrate(db));
     db.function('contains_ci', { deterministic: true }, (value, lowerQuery) =>
-      Number(value.toLowerCase().includes(lowerQuery)));
+      Number((value ?? '').toLowerCase().includes(lowerQuery)));
     return db;
   } catch (error) {
     db?.close();

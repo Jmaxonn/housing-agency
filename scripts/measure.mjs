@@ -10,20 +10,21 @@ function populate(file) {
   try {
     transaction(db, () => db.exec(`
       WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<10000)
-      INSERT INTO properties (id, type_code, address, area_centi_m2, offer_price_kopecks)
-      SELECT n, CASE n%3 WHEN 0 THEN 'house' WHEN 1 THEN 'apartment' ELSE 'room' END,
-             'ул. Садовая, дом ' || n, 3500+n, 200000000+n FROM seq;
-
       INSERT INTO clients (id, type_code, full_name, phone)
-      SELECT id, CASE id%4 WHEN 0 THEN 'tenant' WHEN 1 THEN 'buyer'
-                           WHEN 2 THEN 'seller' ELSE 'landlord' END,
+      SELECT id, CASE id%4 WHEN 0 THEN 'seller' WHEN 1 THEN 'buyer'
+                           WHEN 2 THEN 'landlord' ELSE 'tenant' END,
              'Иванов Пётр Иванович №' || id, printf('+7999%07d',id)
-      FROM properties;
+      FROM (SELECT n AS id FROM seq);
 
-      INSERT INTO operations (id, property_id, client_id, type_code, status_code, operation_date, amount_kopecks)
-      SELECT id, id, id, CASE id%2 WHEN 0 THEN 'sale' ELSE 'rent' END,
+      INSERT INTO properties (id, type_code, address, area_centi_m2, offer_price_kopecks, apartment_no, owner_id)
+      SELECT id, CASE id%3 WHEN 0 THEN 'house' WHEN 1 THEN 'apartment' ELSE 'room' END,
+             'ул. Садовая, дом ' || id, 3500+id, 200000000+id, CASE WHEN id%3 <> 0 THEN id END,
+             ((id-1)/4)*4 + CASE WHEN id%2=0 THEN 4 ELSE 2 END FROM clients;
+      INSERT INTO operations (id, property_id, client_id, owner_id, type_code, status_code, operation_date, rent_end, amount_kopecks)
+      SELECT id, id, ((id-1)/4)*4+CASE WHEN id%2=0 THEN 1 ELSE 3 END, owner_id, CASE id%2 WHEN 0 THEN 'sale' ELSE 'rent' END,
              CASE id%3 WHEN 0 THEN 'cancelled' WHEN 1 THEN 'completed' ELSE 'planned' END,
-             date('2026-01-01', '+' || (id%365) || ' days'), 1000000+id
+             date('2026-01-01', '+' || (id%365) || ' days'),
+             CASE WHEN id%2=1 THEN date('2026-01-01', '+' || (id%365+30) || ' days') END, 1000000+id
       FROM properties;
       ANALYZE;
     `));
@@ -55,8 +56,11 @@ try {
         const start = performance.now();
         const page = db.list(index, query, { limit: 10 });
         ms.push(performance.now() - start);
-        assert.equal(page.length, task === 1 ? 1 : 10);
-        if (task === 1) assert.equal(page[0].id, 9999);
+        if (task === 1) {
+          // В журнале клиент № 9999 участвует как арендатор двух объектов.
+          const ids = index === 2 ? [9997, 9999] : [9999];
+          assert.deepEqual(page.map(row => row.id).sort((a, b) => a - b), ids);
+        } else assert.equal(page.length, 10);
       }
       ms.sort((a, b) => a - b);
       const passed = ms.filter(x => x <= 1000).length;

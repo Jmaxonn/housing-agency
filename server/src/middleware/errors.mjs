@@ -5,6 +5,8 @@ const statuses = new Map([
   ['INVALID_DATA', 400],
   ['INVALID_REFERENCE', 422],
   ['LINKED_RECORDS', 409],
+  ['SALE_CONFLICT', 409],
+  ['RENT_CONFLICT', 409],
   ['NOT_EMPTY', 409],
   ['DB_UNAVAILABLE', 503],
 ]);

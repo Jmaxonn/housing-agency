@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { BadgeCheck, Building2, ChevronLeft, ChevronRight, DoorOpen, House, UserKey, ListFilter,
   Plus, RotateCcw, Search, SearchX, Users, UserRound, Handshake, KeyRound, ScrollText, BriefcaseBusiness } from 'lucide-react';
-import { api, message, type Dictionaries, type Fields, type Page, type RecordRow, type Registry, type Summary } from '../api';
-import { config, display, label, options } from '../registry';
+import { api, ApiError, message, type Dictionaries, type Fields, type Page, type RecordRow, type Registry, type Summary } from '../api';
+import { config, display, formatDay, label, options, listingStatuses, validDate } from '../registry';
 import { Architecture } from './Illustrations';
 import { Notice, Select } from './Common';
 import { Lookup } from './Lookup';
@@ -24,6 +24,22 @@ function Totals({ registry, summary }: { registry: Registry; summary: Summary })
 
 function Cell({ registry, row, field }: { registry: Registry; row: RecordRow; field: string }) {
   const value = display(row, field);
+  if (field === 'listingStatus') {
+    const tone = value === 'Сдан' ? 'purple' : value === 'Продан' ? 'gray' :
+      ['Свободен', 'Доступен'].includes(value) ? 'mint' : 'orange';
+    return <><span className={'badge ' + tone}>{value}</span>
+      {row.occupiedThrough && <small className="subline">по {formatDay(row.occupiedThrough)}</small>}</>;
+  }
+  if (registry === 'operations' && field === 'client') {
+    return <div className="participants">
+      <small>{label(registry, 'owner', row.kind)}</small>{row.ownerName || 'Не указан'}
+      <small>{label(registry, 'client', row.kind)}</small>{value}
+    </div>;
+  }
+  if (field === 'date' && row.kind === 'Аренда') {
+    return <>{value}<small className="subline">{row.endDate ? 'по ' + formatDay(row.endDate) : 'Срок не указан'}</small></>;
+  }
+  if (field === 'purpose') return <strong>{value}</strong>;
   if (field === 'kind' || field === 'status') {
     const tone = ['Дом', 'Арендатор', 'Аренда', 'Планируется'].includes(value) ? 'blue' :
       ['Комната', 'Продавец'].includes(value) ? 'orange' : value === 'Отменена' ? 'gray' :
@@ -32,7 +48,9 @@ function Cell({ registry, row, field }: { registry: Registry; row: RecordRow; fi
   }
   if (field === 'name' || field === 'address' || field === 'home') {
     const Icon = registry === 'clients' ? UserRound : smallIcons[row.kind as keyof typeof smallIcons] || House;
-    return <div className="rowName"><Icon size={18}/><span>{value}</span></div>;
+    return <div className="rowName"><Icon size={18}/><span>{value}
+      {registry === 'properties' && <small className="subline">{row.ownerName ? 'Владелец · ' + row.ownerName :
+        row.saleConflict ? 'Проверьте продажи' : 'Владелец не указан'}</small>}</span></div>;
   }
   return value;
 }
@@ -65,7 +83,11 @@ export function Register({ registry, summary, dictionaries, initial, related, re
   const [loading, wait] = useState(false);
   const [panel, open] = useState<{ row?: RecordRow }>();
   const [reading, read] = useState(false);
-  const invalidPeriod = !!(filters.from && filters.to && filters.from > filters.to);
+  const [detailError, reportDetailError] = useState('');
+  const invalidPeriod = [filters.from, filters.to].some(day => day && !validDate(day))
+    ? 'Укажите существующие даты в пределах четырёхзначного года.'
+    : filters.from && filters.to && filters.from > filters.to
+      ? 'Начальная дата позже конечной. Исправьте период или сбросьте фильтры.' : '';
   const filtered = Object.values(filters).some(Boolean);
   function filter(key: string, value: string) {
     setFilters(prev => ({ ...prev, [key]: value })); move(0);
@@ -88,8 +110,14 @@ export function Register({ registry, summary, dictionaries, initial, related, re
   async function detail(id: number) {
     if (reading) return;
     read(true);
+    reportDetailError('');
     try { open({ row: await api.get(registry, id) }); }
-    catch (e) { fail(message(e)); }
+    catch (e) {
+      if (e instanceof ApiError && e.code === 'NOT_FOUND') {
+        reportDetailError('Запись уже удалена. Список обновлён.');
+        reload(v => v + 1);
+      } else fail(message(e));
+    }
     finally { read(false); }
   }
 
@@ -105,22 +133,32 @@ export function Register({ registry, summary, dictionaries, initial, related, re
           placeholder={settings.search} onChange={event => filter('search', event.target.value)}/></div>
         <div className="kindFilter"><ListFilter size={17}/><Select label={label(registry, 'kind')} value={filters.kind || ''}
           placeholder={settings.all} options={options(registry, 'kind', dictionaries)} onChange={v => filter('kind', v)}/></div>
+        {registry === 'properties' && <>
+          <Select label="Назначение" value={filters.purpose || ''} placeholder="Назначение"
+            options={dictionaries.operationTypes} onChange={purpose => {
+              setFilters(prev => ({ ...prev, purpose, listingStatus: '' })); move(0);
+            }}/>
+          <Select label="Статус объекта" value={filters.listingStatus || ''} placeholder="Все статусы"
+            options={listingStatuses(filters.purpose)} onChange={v => filter('listingStatus', v)}/>
+        </>}
         {registry === 'operations' && <>
           <Select label="Статус" value={filters.status || ''} placeholder="Все статусы"
             options={dictionaries.operationStatuses} onChange={v => filter('status', v)}/>
-          <Lookup field="home" value={filters.home || ''} set={v => filter('home', v)} filter/>
-          <Lookup field="client" value={filters.client || ''} set={v => filter('client', v)} filter/>
+          <Lookup field="home" value={filters.home || ''} set={v => filter('home', v)} revision={revision} filter/>
+          <Lookup field="client" value={filters.client || ''} set={v => filter('client', v)} revision={revision} filter/>
           {['from', 'to'].map(key => <label key={key} className="period">{key === 'from' ? 'С' : 'По'}
             <input type="date" aria-label={key === 'from' ? 'С даты' : 'По дату'} value={filters[key] || ''}
               onChange={e => filter(key, e.target.value)}/></label>)}
         </>}
         <button className="reset" onClick={reset}><RotateCcw size={16}/>Сбросить</button>
       </div>
-      {invalidPeriod ? <Notice>Начальная дата позже конечной. Исправьте период или сбросьте фильтры.</Notice>
+      {detailError && <Notice>{detailError} <button type="button" onClick={() => reportDetailError('')}>Закрыть</button></Notice>}
+      {invalidPeriod ? <Notice>{invalidPeriod}</Notice>
         : error && <Notice retry={() => reload(v => v + 1)}>{error}</Notice>}
       <div className="grid" aria-busy={loading}>
         <table>
-          <thead><tr>{settings.fields.map(key => <th key={key} className={key}>{label(registry, key)}</th>)}<th className="arrow" aria-label="Открыть"/></tr></thead>
+          <thead><tr>{settings.fields.map(key => <th key={key} className={key}>{key === 'client' ? 'Участники' :
+            label(registry, key)}</th>)}<th className="arrow" aria-label="Открыть"/></tr></thead>
           <tbody>{page?.items.map(row => <tr key={row.id} tabIndex={0} onClick={() => detail(row.id)}
             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); detail(row.id); } }}>
             {settings.fields.map(key => <td data-field={label(registry, key)} key={key} className={key}>
@@ -137,7 +175,7 @@ export function Register({ registry, summary, dictionaries, initial, related, re
       </div>}
       {page && <Pagination page={page} jump={n => { if (!invalidPeriod) move(n); }}/>}
     </section>
-    {panel && <RecordPanel registry={registry} row={panel.row} filters={filters} dictionaries={dictionaries}
+    {panel && <RecordPanel registry={registry} initial={panel.row} filters={filters} dictionaries={dictionaries} revision={revision}
       close={() => open(undefined)} saved={msg => { open(undefined); refresh(msg); }}
       related={id => related({ [registry === 'properties' ? 'home' : 'client']: String(id) })}/>}
   </>;

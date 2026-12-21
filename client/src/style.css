@@ -122,9 +122,23 @@ td:first-child { font-weight: 700; color: #1b344c }
 .arrow { width: 45px; padding: 0 20px 0 7px; color: #8296a8 }
 .price, .area, .total, .phone, .date { white-space: nowrap; font-variant-numeric: tabular-nums }
 td.price, td.total { font-weight: 720; color: #1c344b }
-.properties .address { width: 37% }
-.properties .kind { width: 22% }
-.properties .area { width: 17% }
+.properties .address { width: 30% }
+.properties .purpose, .properties .listingStatus { white-space: nowrap }
+.properties .rowName, .participants { padding-block: 9px }
+.subline, .participants small, .ownerHint, .dateHint { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; font-weight: 550 }
+.subline, .dateHint { margin-top: 4px }
+.participants small + small, .participants small:nth-of-type(2) { margin-top: 6px }
+.ownerHint { color: #176f65; margin-top: 6px; overflow-wrap: anywhere }
+.rentalForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px }
+.rentalForm .field { grid-column: span 2; min-width: 0 }
+.rentalForm .field-date, .rentalForm .field-endDate { grid-column: span 1 }
+.rentalForm input[type=date] { padding-inline: 8px }
+.grid { overflow-x: auto }
+.properties th.price { white-space: normal }
+.properties .filters > .select { min-width: 124px }
+.properties .kindFilter { min-width: 134px; width: 17% }
+.properties .filters { flex-wrap: wrap }
+.properties .filters .search { min-width: 165px }
 .rowName { display: flex; align-items: center; gap: 12px }
 .rowName svg { color: #8295a9 }
 tbody tr[tabindex] { cursor: pointer; transition: background .14s }
@@ -154,6 +168,14 @@ dialog::backdrop, .menuShade { background: #0e223966 }
 .formActions { display: flex; align-items: center; gap: 10px; margin-top: 24px; flex-wrap: wrap }
 .confirm .formActions { justify-content: flex-end }
 fieldset { border: none; margin: 0; padding: 0; min-width: 0 }
+.difference { margin-top: 16px; padding-top: 5px }
+.difference legend { padding: 0; color: var(--muted) }
+.difference label { display: flex; align-items: center; gap: 12px; padding: 9px 12px; cursor: pointer; border: 1px solid var(--border); border-radius: 9px; margin-top: 4px }
+.difference label:has(:checked) { background: #e5f6f1; border-color: var(--green) }
+.difference input { width: 16px; min-height: 16px; flex-shrink: 0; accent-color: var(--green) }
+.difference strong { display: block; overflow-wrap: anywhere }
+.updateCard { background: #edf6ff; padding: 14px; border-radius: 10px; margin-bottom: 16px }
+.updateCard button { display: flex; margin-top: 10px; min-height: 36px }
 .field { margin-bottom: 16px }
 .field label { display: block; font-weight: 680; margin-bottom: 6px; font-size: 13.5px }
 .field b, .error { color: var(--danger) }
@@ -180,9 +202,15 @@ dd { font-size: 16px; font-weight: 680; margin-top: 5px; overflow-wrap: anywhere
 .toast button { border: 0; color: white; min-height: 26px; background: transparent; padding: 5px }
 .toast button:hover:not(:disabled) { color: var(--navy) }
 .sectionTitle { padding: 22px 24px }
-.sectionTitle span { display: flex; align-items: center; gap: 7px; font-size: 13px }
-.sectionTitle span, .report p { color: var(--muted) }
-.report p { padding: 0 24px 24px }
+.reportSort { max-width: 100% }
+.reportSort select { padding-left: 37px; font-size: 13px; color: #39536d; min-height: 38px }
+.reportSort svg:first-child { left: 12px; color: var(--green) }
+.reportSort select:hover { border-color: var(--green) }
+.report th button { background: transparent; padding: 0; border: 0; gap: 6px; white-space: nowrap; font-weight: inherit }
+.report th button svg { opacity: .6 }
+.report th[aria-sort] button, .report th button:hover:not(:disabled) { color: var(--green); background: transparent }
+.report th[aria-sort] svg { opacity: 1 }
+.report p { color: var(--muted); padding: 0 24px 24px }
 .report table { min-width: 550px }
 .report .total { text-align: right }
 .report tr:last-child td { border-bottom: none }
@@ -210,6 +238,12 @@ dd { font-size: 16px; font-weight: 680; margin-top: 5px; overflow-wrap: anywhere
   td:first-child, th:first-child { padding-left: 16px }
   .rowName { gap: 8px }
   .operations .rowName svg { display: none }
+  .properties .rowName svg { display: none }
+  .properties th, .properties td { padding-inline: 7px; font-size: 12px }
+  .properties .arrow { width: 24px }
+  .properties .filters { gap: 8px }
+  .properties .filters > .select { min-width: 108px }
+  .subline { font-size: 11px }
   .operations td, .operations th { font-size: 12px; padding-inline: 7px }
   .operations td:first-child, .operations th:first-child { padding-left: 14px }
   .operations .arrow { width: 30px }
@@ -300,10 +334,21 @@ dd { font-size: 16px; font-weight: 680; margin-top: 5px; overflow-wrap: anywhere
   .grid .home, .grid .client { grid-column: span 2 }
   .operations .grid .kind, .operations .grid .status { text-align: left }
   .grid .area { color: var(--muted) }
+  .properties .rowName { padding-block: 0 }
+  .properties .grid .purpose::before, .properties .grid .listingStatus::before {
+    content: attr(data-field); display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px;
+  }
+  .properties .grid .listingStatus { text-align: right }
+  .properties .reset { grid-column: 2; justify-self: end; min-height: 38px; border: 0 }
+  .properties .kindFilter { min-width: 0; width: 100% }
+  .properties .rowName svg { display: block }
+  .rentalForm .field-date, .rentalForm .field-endDate { grid-column: span 2 }
+  .properties .filters > .select { min-width: 0 }
   footer { border-top: 1px solid var(--line); padding: 12px }
   .pages { gap: 4px }
   .drawer { padding: 20px }
-  .sectionTitle { padding: 16px 14px; align-items: start; flex-direction: column; gap: 6px }
+  .sectionTitle { padding: 16px 14px; align-items: start; flex-direction: column; gap: 12px }
+  .reportSort { width: 100% }
   .report .grid tr { align-items: center }
   .report .count { color: var(--muted) }
   .report .count::before { content: 'Операций: ' }

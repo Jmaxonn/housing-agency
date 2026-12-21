@@ -1,12 +1,10 @@
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { officeSettings } from './middleware/office.mjs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
+import { databasePath, openEmployees } from './employees.mjs';
 import { openAgency } from 'housing-agency';
 import { createApp } from './app.mjs';
-
-const defaultFile = fileURLToPath(new URL('../../data/housing-agency.sqlite3', import.meta.url));
 
 function main() {
   const office = officeSettings(process.env);
@@ -15,10 +13,15 @@ function main() {
   if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
     throw Error('PORT должен быть целым числом от 1 до 65535.');
   }
-  const filename = resolve(process.env.DB_PATH || defaultFile);
+  const filename = databasePath();
   mkdirSync(dirname(filename), { recursive: true });
   const db = openAgency(filename);
-  const app = createApp(db, office);
+  const employees = openEmployees(filename);
+  if (employees.empty()) {
+    const suffix = filename === databasePath(true) ? ' --demo' : '';
+    console.warn('Добавьте сотрудника командой npm run employee -- add логин' + suffix);
+  }
+  const app = createApp(db, employees, office);
   const server = office ? createServer(office.tls, app).listen(port, host) : app.listen(Number(port), host);
   server.once('listening', () => {
     const origin = office?.url.origin ?? `http://${host}:${server.address().port}`;
@@ -38,7 +41,7 @@ function main() {
   }
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
-  server.once('close', () => db.close());
+  server.once('close', () => { employees.close(); db.close(); });
   server.once('error', shutdown);
 }
 
