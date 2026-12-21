@@ -3,6 +3,7 @@ import { Registry } from 'housing-agency';
 import { registryController } from '../controllers/registry.mjs';
 import { fail } from '../middleware/errors.mjs';
 import { validateBody } from '../middleware/validation.mjs';
+import { workspaceRoutes } from './workspace.mjs';
 
 function methodNotAllowed(allow) {
   return (req, res) => {
@@ -28,9 +29,10 @@ function registryRoutes(db, registry, fields) {
   return router;
 }
 
-export function apiRoutes(db) {
+export function apiRoutes(db, shared) {
   const router = Router();
   const readOnly = methodNotAllowed('GET, HEAD, OPTIONS');
+  router.use(workspaceRoutes(db, shared));
 
   router.route('/health').get((req, res) => {
     db.list(Registry.PROPERTIES, {}, { limit: 1 });

@@ -53,8 +53,70 @@ async function serve(t, { copy, file = ':memory:', readOnly = false } = {}) {
     return result;
   }
 
-  return { request, close };
+  return { request, close, url };
 }
+
+test('HTTP — счётчики меняются после записи, примеры не заменяют заполненную базу', async t => {
+  const { request } = await serve(t);
+  assert.equal((await request('GET', '/overview', 200)).properties.total, 0);
+  await request('POST', '/demo', 400, {});
+  await request('POST', '/properties', 201, home);
+  assert.equal((await request('POST', '/demo', 409, { confirm: 'demo' })).error.code, 'NOT_EMPTY');
+  await request('DELETE', '/properties/1', 204);
+  assert.deepEqual((await request('POST', '/demo', 200, { confirm: 'demo' })).counts, [7, 6, 6]);
+  const stats = await request('GET', '/overview', 200);
+  assert.deepEqual(stats.properties, { total: 7, apartment: 4, house: 2, room: 1 });
+  assert.deepEqual(stats.operations, { total: 6, rent: 3, sale: 3, completed: 3 });
+  await request('DELETE', '/operations/3', 204);
+  assert.equal((await request('GET', '/overview', 200)).operations.completed, 2);
+});
+
+test('HTTP — нет выгрузки CSV и доступа к копиям базы', async t => {
+  const { request, url } = await serve(t, { copy: fixture });
+  await request('GET', '/backup', 404);
+  await request('PUT', '/backup', 404, { confirm: 'replace', copy: fixture });
+  await request('GET', '/reports/daily.csv?day=2026-12-11', 404);
+  assert.equal((await fetch(url + '/../data/housing-agency.sqlite3')).status, 404);
+});
+
+test('HTTP — все дневные сводки от новых к старым, только завершённые операции', async t => {
+  const { request } = await serve(t, { copy: fixture });
+  assert.deepEqual(await request('GET', '/reports', 200), { items: [
+    { date: '2026-12-11', kind: 'Продажа', count: 1, kopecks: '675000000' },
+    { date: '2026-12-09', kind: 'Продажа', count: 1, kopecks: '610000000' },
+    { date: '2026-11-12', kind: 'Аренда', count: 1, kopecks: '2500000' },
+  ] });
+  const done = { ...sale, status: 'Завершена' };
+  await request('POST', '/operations', 201, done);
+  await request('POST', '/operations', 201, { ...done, total: '12.30' });
+  await request('POST', '/operations', 201, { ...done, kind: 'Аренда', total: '1000' });
+  const { items } = await request('GET', '/reports', 200);
+  assert.equal(items.length, 5);
+  assert.deepEqual(items.slice(0, 2), [
+    { date: sale.date, kind: 'Аренда', count: 1, kopecks: '100000' },
+    { date: sale.date, kind: 'Продажа', count: 2, kopecks: '495001245' },
+  ]);
+});
+
+test('HTTP — изменения видны второму сотруднику, устаревшие правки и удаление отклонены', async t => {
+  const { request, url } = await serve(t);
+  const version = async () => (await request('GET', '/revision', 200)).version;
+  const before = await version();
+  await request('POST', '/properties', 201, home);
+  const after = await version();
+  assert.notEqual(after, before);
+  const card = await fetch(url + '/properties/1');
+  const etag = card.headers.get('etag');
+  assert.ok(etag);
+  const property = await card.json();
+  assert.equal(await version(), after);
+  const headers = { 'Content-Type': 'application/json', 'If-Match': etag };
+  await request('PUT', '/properties/1', 200, { ...property, price: 6000000 }, { headers });
+  assert.notEqual(await version(), after);
+  await request('PUT', '/properties/1', 412, property, { headers });
+  await request('DELETE', '/properties/1', 412, undefined, { headers });
+  assert.equal((await request('GET', '/properties/1', 200)).price, 6000000);
+});
 
 test('HTTP — доступность сервера и четыре справочника', async t => {
   const { request } = await serve(t);

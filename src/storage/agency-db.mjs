@@ -117,10 +117,16 @@ export function openAgency(filename, options) {
   }
 
   // Копия прототипа содержит независимые счётчики, включая уже удалённые ID.
-  function importSnapshot(copy) {
+  function importSnapshot(copy, { demo = false } = {}) {
     if (!Array.isArray(copy?.rows) || !Array.isArray(copy.next) ||
         copy.rows.length !== 3 || copy.next.length !== 3) invalid('rows', 'Неверная структура копии.');
     return transaction(db, () => {
+      if (demo && tables.some(table => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())) {
+        throw new AgencyError('NOT_EMPTY', 'Учебные данные можно загрузить только в пустую базу.');
+      }
+      if (demo) {
+        db.exec("DELETE FROM sqlite_sequence WHERE name IN ('operations','clients','properties')");
+      }
       for (const table of tables) {
         if (db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get() ||
             db.prepare('SELECT 1 FROM sqlite_sequence WHERE name=? AND seq>0').get(table)) {
@@ -144,7 +150,38 @@ export function openAgency(filename, options) {
     });
   }
 
-  const methods = { list, page, get, create, update, remove, snapshot, importSnapshot };
+  function overview() {
+    return transaction(db, () => {
+      const result = {};
+      for (const table of tables) {
+        const groups = db.prepare(`SELECT type_code, count(*) AS n FROM ${table} GROUP BY type_code`).all();
+        result[table] = Object.fromEntries(groups.map(row => [row.type_code, row.n]));
+        result[table].total = groups.reduce((sum, row) => sum + row.n, 0);
+      }
+      result.operations.completed = db.prepare("SELECT count(*) AS n FROM operations WHERE status_code='completed'").get().n;
+      return result;
+    }, 'DEFERRED');
+  }
+
+  function reports() {
+    return db.prepare(`
+      SELECT d.operation_date AS date, t.name AS kind, d.operation_count AS count,
+             CAST(d.total_kopecks AS TEXT) AS kopecks
+      FROM v_daily_completed_operations d
+      JOIN operation_types t ON t.code = d.type_code
+      ORDER BY d.operation_date DESC, d.type_code
+    `).all();
+  }
+
+  function revision() {
+    // total_changes учитывает это соединение, data_version — остальные.
+    const { changes } = db.prepare('SELECT total_changes() AS changes').get();
+    return `${changes}:${db.prepare('PRAGMA data_version').get().data_version}`;
+  }
+
+  const methods = {
+    list, page, get, create, update, remove, snapshot, importSnapshot, overview, reports, revision,
+  };
   const api = {
     close: () => db.close(),
     dictionaries: () => structuredClone(entries),

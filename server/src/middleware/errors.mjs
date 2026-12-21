@@ -5,6 +5,7 @@ const statuses = new Map([
   ['INVALID_DATA', 400],
   ['INVALID_REFERENCE', 422],
   ['LINKED_RECORDS', 409],
+  ['NOT_EMPTY', 409],
   ['DB_UNAVAILABLE', 503],
 ]);
 
@@ -18,7 +19,7 @@ export function errorHandler(error, req, res, next) {
     return fail(res, statuses.get(error.code), error.code, error.message, error.field);
   }
   if (error.type === 'entity.too.large') {
-    return fail(res, 413, 'BODY_TOO_LARGE', 'Запрос превышает 32 КиБ.');
+    return fail(res, 413, 'BODY_TOO_LARGE', 'Превышен допустимый размер запроса.');
   }
   if (error.type === 'entity.parse.failed') {
     return fail(res, 400, 'INVALID_JSON', 'Проверьте синтаксис JSON.');

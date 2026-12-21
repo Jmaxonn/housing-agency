@@ -1,17 +1,21 @@
 {
   "name": "housing-agency",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Сервер и база данных веб-приложения «Жилищное агентство»",
+  "description": "Жилищное агентство — учёт недвижимости, клиентов и операций",
   "type": "module",
   "exports": "./src/index.mjs",
   "engines": {
     "node": "^24.12.0"
   },
   "scripts": {
+    "build": "tsc -p client && vite build client",
+    "prestart": "npm run build",
     "start": "node server/src/server.mjs",
-    "dev": "node --watch server/src/server.mjs",
-    "test:api": "node --test tests/integration/http.test.mjs",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "dev": "vite client",
+    "dev:api": "node --watch server/src/server.mjs",
+    "test:api": "node --test tests/integration/http.test.mjs tests/integration/office.test.mjs",
     "db:init": "node scripts/init.mjs",
     "db:demo": "node scripts/init.mjs data/prototype.sqlite3 examples/prototype.json",
     "db:practice": "node scripts/init.mjs data/practice.sqlite3 examples/practice.json",
@@ -22,6 +26,17 @@
     "test:integration": "node --test \"tests/integration/*.test.mjs\""
   },
   "dependencies": {
-    "express": "5.3.0"
+    "@fontsource-variable/manrope": "5.3.2",
+    "express": "5.3.0",
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
   }
 }
